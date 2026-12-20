@@ -99,7 +99,10 @@ func TestClickHouseListExporters(t *testing.T) {
 
 	ctx := context.Background()
 	exporter := netip.MustParseAddr("192.0.2.60")
-	first := time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
+	// Relative to now, never a fixed date: the table carries a TTL of
+	// NFC_RETENTION_DAYS, and once a fixed date ages past it ClickHouse drops
+	// the rows in a background merge and the query below comes back short.
+	first := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Hour)
 	require.NoError(t, b.WriteBatch(ctx, []flow.FlowRecord{sinktest.Fixture(0, exporter, first, false)}))
 	// A later batch advances last_seen_at and must not disturb first_seen_at.
 	require.NoError(t, b.WriteBatch(ctx, []flow.FlowRecord{sinktest.Fixture(1, exporter, first.Add(time.Hour), false)}))

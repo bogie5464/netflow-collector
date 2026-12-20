@@ -46,7 +46,7 @@ about the storage, query or ops layers that would stop anyone else from using it
 
 ## Quick start
 
-Three commands take a fresh checkout to a running collector. Go 1.27.1 (pinned in `go.mod`) and
+Three commands take a fresh checkout to a running collector. Go 1.27.5 (pinned in `go.mod`) and
 Docker with Compose v2 are the only prerequisites.
 
 ```bash

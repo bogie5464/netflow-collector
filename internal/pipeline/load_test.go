@@ -9,6 +9,7 @@ package pipeline
 
 import (
 	"context"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -63,7 +64,17 @@ func TestPipelineLoadThroughput(t *testing.T) {
 	start := time.Now()
 	for i := range loadRecords {
 		rec.Packets = uint64(i)
-		p.Offer("load", rec)
+		// Pace on a full buffer instead of overrunning it. The burst is three
+		// times the buffer, so on a small CI runner an unpaced loop outruns the
+		// workers and the pipeline drops records by design, and the test then
+		// waits for records that were never accepted. The only producer is this
+		// loop, so the buffer can only drain between this check and Offer, and a
+		// drop here means Offer itself is broken. The pause counts towards the
+		// measured time, so the throughput floor still applies.
+		for len(p.buf) == cap(p.buf) {
+			runtime.Gosched()
+		}
+		require.True(t, p.Offer("load", rec), "record %d dropped with room in the buffer", i)
 	}
 	offered := time.Since(start)
 	require.Eventually(t, func() bool { return sink.n.Load() == loadRecords }, 30*time.Second, 5*time.Millisecond,

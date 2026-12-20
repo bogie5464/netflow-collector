@@ -19,8 +19,19 @@ import (
 
 func newBackend(t *testing.T, dsn string) flow.Backend {
 	t.Helper()
+	return newBackendWithRetention(t, dsn, 30)
+}
+
+// conformanceRetentionDays keeps the conformance suite's fixed-date fixtures
+// inside the table TTL. At 30 days, ClickHouse began dropping those rows in a
+// background merge once their date was more than 30 days old. Ten years keeps
+// toDateTime(received_at) + TTL well short of DateTime's 2106 limit.
+const conformanceRetentionDays = 3650
+
+func newBackendWithRetention(t *testing.T, dsn string, retentionDays int) flow.Backend {
+	t.Helper()
 	ctx := context.Background()
-	b, err := clickhouse.New(ctx, dsn, 30)
+	b, err := clickhouse.New(ctx, dsn, retentionDays)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, b.Close()) })
 	require.NoError(t, b.Migrate(ctx))
@@ -71,7 +82,7 @@ func TestClickHouseMigrateIsIdempotent(t *testing.T) {
 func TestClickHouseConformance(t *testing.T) {
 	dsn := sinktest.StartClickHouse(t)
 	sinktest.Conformance(t, func(t *testing.T) (flow.Sink, flow.Querier) {
-		b := newBackend(t, dsn)
+		b := newBackendWithRetention(t, dsn, conformanceRetentionDays)
 		truncate(t, dsn)
 		return b, b
 	})
@@ -99,7 +110,10 @@ func TestClickHouseListExporters(t *testing.T) {
 
 	ctx := context.Background()
 	exporter := netip.MustParseAddr("192.0.2.60")
-	first := time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
+	// Relative to now, never a fixed date: the table carries a TTL of
+	// NFC_RETENTION_DAYS, and once a fixed date ages past it ClickHouse drops
+	// the rows in a background merge and the query below comes back short.
+	first := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Hour)
 	require.NoError(t, b.WriteBatch(ctx, []flow.FlowRecord{sinktest.Fixture(0, exporter, first, false)}))
 	// A later batch advances last_seen_at and must not disturb first_seen_at.
 	require.NoError(t, b.WriteBatch(ctx, []flow.FlowRecord{sinktest.Fixture(1, exporter, first.Add(time.Hour), false)}))

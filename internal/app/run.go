@@ -254,7 +254,9 @@ func (a *App) Run(ctx context.Context) error {
 	httpSrv, httpDone, err := a.serveHTTP()
 	if err != nil {
 		stopPipe()
-		<-pipeDone
+		if perr := <-pipeDone; perr != nil {
+			a.log.Error("pipeline stopped with an error", "err", perr)
+		}
 		a.closeSinks()
 		return err
 	}
@@ -297,7 +299,10 @@ func (a *App) Run(ctx context.Context) error {
 
 	stopPipe()
 	select {
-	case <-pipeDone:
+	case err := <-pipeDone:
+		if err != nil {
+			a.log.Error("pipeline stopped with an error", "err", err)
+		}
 	case <-time.After(shutdownTimeout):
 		a.log.Error("pipeline did not drain in time", "timeout", shutdownTimeout)
 	}
